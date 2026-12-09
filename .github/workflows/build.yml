@@ -30,6 +30,8 @@ jobs:
       - name: Build libraries (softfp)
         env:
           CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+          VITAGL_COMMIT: f8d8bbd2238fefaf3b8f58a4ffb335e54e04e1e5   # 2024-09-08
+          IMGUI_COMMIT: dc39ce92d74b56c604b3a42e11fdc566eb0ed8f4    # 2024-07-20
         run: |
           set -e
           TOOLCHAIN="-DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5"
@@ -80,14 +82,18 @@ jobs:
           echo "::endgroup::"
 
           echo "::group::vitaGL"
-          git clone --depth 1 https://github.com/Rinnegatamante/vitaGL.git
-          make -C vitaGL SOFTFP_ABI=1 HAVE_SHADER_CACHE=1 SHARED_RENDERTARGETS=1 DRAW_SPEEDHACK=1 \
+          # Pinned to the vitaGL the port was last built with (Sept 2024).
+          # Newer vitaGL adds a boot splash screen that hangs the Configuration app.
+          git init -q vitaGL && git -C vitaGL fetch -q --depth 1 https://github.com/Rinnegatamante/vitaGL.git $VITAGL_COMMIT
+          git -C vitaGL checkout -q FETCH_HEAD
+          make -C vitaGL NO_SPLASHSCREEN=1 SOFTFP_ABI=1 HAVE_SHADER_CACHE=1 SHARED_RENDERTARGETS=1 DRAW_SPEEDHACK=1 \
             TEXTURES_SPEEDHACK=1 SAMPLERS_SPEEDHACK=1 NO_DEBUG=1 -j$(nproc) install
           echo "::endgroup::"
 
           # imgui-vita must be built after vitaGL so it uses the new vitaGL header
           echo "::group::imgui-vita"
-          git clone --depth 1 https://github.com/Rinnegatamante/imgui-vita.git
+          git init -q imgui-vita && git -C imgui-vita fetch -q --depth 1 https://github.com/Rinnegatamante/imgui-vita.git $IMGUI_COMMIT
+          git -C imgui-vita checkout -q FETCH_HEAD
           make -C imgui-vita -j$(nproc) install
           echo "::endgroup::"
 
