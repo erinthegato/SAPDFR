@@ -110,7 +110,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: SAPDFR-vpk
-          path: build/GTASA.vpk
+          path: |
+            build/GTASA.vpk
+            build/GTASA.elf
 
       - name: Publish nightly release
         if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main'
@@ -119,7 +121,10 @@ jobs:
           tag_name: nightly
           name: SAPDFR nightly
           prerelease: true
-          files: build/GTASA.vpk
+          files: |
+            build/GTASA.vpk
+            build/GTASA.elf
           body: |
             Latest automatic build of GTA: SA Vita with the SAPDFR police mod.
             Install GTASA.vpk with VitaShell over your existing GTA: SA install (your game data stays the same).
+            GTASA.elf is only for reading crash dumps (it has the debug symbols); you do not need it on the Vita.

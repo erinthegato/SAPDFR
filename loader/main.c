@@ -531,10 +531,28 @@ int ProcessEvents(void) {
       input_cheat = 0;
   }
 
-  // SAPDFR police mod: runs once per frame on the game thread.
-  sapdfr_update();
-
   return 0; // 1 is exit!
+}
+
+/* SAPDFR: run the police mod right after each CGame::Process, on the game's
+ * own logic thread ("MainThread"). ProcessEvents runs on a different thread,
+ * and running script commands there raced with the game's own scripts. */
+static void (* CGame__Process)(void);
+
+static void CGame__Process_Hook(void) {
+  CGame__Process();
+  sapdfr_update();
+}
+
+/* Address of the slot the game calls an imported/exported function through. */
+static uintptr_t find_plt_slot(so_module *mod, const char *symbol) {
+  for (int i = 0; i < mod->num_relplt; i++) {
+    Elf32_Rel *rel = &mod->relplt[i];
+    Elf32_Sym *sym = &mod->dynsym[ELF32_R_SYM(rel->r_info)];
+    if (strcmp(mod->dynstr + sym->st_name, symbol) == 0)
+      return mod->text_base + rel->r_offset;
+  }
+  return 0;
 }
 
 static void *CHIDJoystickPS3__vtable;
@@ -887,6 +905,11 @@ void patch_game(void) {
 
   // SAPDFR police mod
   sapdfr_init();
+  uintptr_t game_process_slot = find_plt_slot(&gtasa_mod, "_ZN5CGame7ProcessEv");
+  if (game_process_slot) {
+    CGame__Process = (void *)*(uintptr_t *)game_process_slot;
+    *(uintptr_t *)game_process_slot = (uintptr_t)CGame__Process_Hook;
+  }
 
   // no adjustable
   hook_addr(so_symbol(&gtasa_mod, "_ZN14CAdjustableHUD10SaveToDiskEv"), (uintptr_t)ret0);
