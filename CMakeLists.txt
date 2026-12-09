@@ -79,6 +79,7 @@ add_executable(companion
 
 target_link_libraries(companion
   imgui
+  SceAppUtil_stub
   vitaGL
   vitashark
   SceShaccCgExt
