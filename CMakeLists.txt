@@ -117,6 +117,7 @@ vita_create_vpk(GTASA.vpk ${VITA_TITLEID} eboot.bin
        ${CMAKE_SOURCE_DIR}/sce_sys/livearea/contents/startup.png sce_sys/livearea/contents/startup.png
        ${CMAKE_SOURCE_DIR}/sce_sys/livearea/contents/template.xml sce_sys/livearea/contents/template.xml
        ${CMAKE_BINARY_DIR}/companion.bin companion.bin
+       ${CMAKE_SOURCE_DIR}/gamefiles/controls.txt controls.txt
 )
 
 add_custom_target(copy

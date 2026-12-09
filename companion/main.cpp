@@ -418,6 +418,26 @@ void saveConfig(void) {
   }
 }
 
+// controls.txt is part of gamefiles.zip; if it was never copied over, put the
+// default Vita controls (shipped inside the VPK) in place instead of crashing.
+static void ensureControlsFile(void) {
+  SceIoStat st;
+  if (sceIoGetstat(CONTROLS_FILE_PATH, &st) >= 0)
+    return;
+  FILE *src = fopen("app0:controls.txt", "r");
+  if (!src)
+    return;
+  FILE *dst = fopen(CONTROLS_FILE_PATH, "w");
+  if (dst) {
+    char buf[512];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), src)) > 0)
+      fwrite(buf, 1, n, dst);
+    fclose(dst);
+  }
+  fclose(src);
+}
+
 bool areButtonsLoaded = false;
 void loadButtons(void) {
   sceClibMemset(controls_map, 0, CONTROLS_MAPPINGS_NUM * sizeof(int));
@@ -425,8 +445,9 @@ void loadButtons(void) {
   char str[256], map[64], val[64];
   int ctrl_idx = 0;
   if (!areButtonsLoaded) {
+    ensureControlsFile();
     FILE *config = fopen(CONTROLS_FILE_PATH, "r");
-    while (fgets(str, 256, config)) {
+    while (config && fgets(str, 256, config)) {
       if (str[0] == ';' || str[0] == '\n') continue;
       sscanf(str, "%s %s", map, val);
       for (int i = 0; i < CONTROLS_MAPPINGS_NUM; i++) {
@@ -446,7 +467,8 @@ void loadButtons(void) {
       }
     }
     areButtonsLoaded = true;
-    fclose(config);
+    if (config)
+      fclose(config);
   }
   
   sceClibMemcpy(backup_controls_map, controls_map, CONTROLS_MAPPINGS_NUM * sizeof(int));
@@ -455,6 +477,8 @@ void loadButtons(void) {
 
 void saveButtons(void) {
   FILE *config = fopen(CONTROLS_FILE_PATH, "w+");
+  if (!config)
+    return;
   
   fprintf(config, "%s\n", "; Vita-enhanced controls");
   fprintf(config, "\n");

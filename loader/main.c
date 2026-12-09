@@ -1323,6 +1323,19 @@ int main(int argc, char *argv[]) {
   scePowerSetGpuXbarClockFrequency(166);
 
   read_config(CONFIG_PATH);
+  // controls.txt comes from gamefiles.zip; if missing, use the copy in the VPK.
+  if (!file_exists(CONTROLLER_CONFIG_PATH) && file_exists("app0:controls.txt")) {
+    SceUID src = sceIoOpen("app0:controls.txt", SCE_O_RDONLY, 0);
+    SceUID dst = sceIoOpen(CONTROLLER_CONFIG_PATH, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
+    if (src >= 0 && dst >= 0) {
+      char buf[512];
+      int n;
+      while ((n = sceIoRead(src, buf, sizeof(buf))) > 0)
+        sceIoWrite(dst, buf, n);
+    }
+    if (src >= 0) sceIoClose(src);
+    if (dst >= 0) sceIoClose(dst);
+  }
   read_controller_config(CONTROLLER_CONFIG_PATH);
 
   if (check_kubridge() < 0)
