@@ -38,6 +38,7 @@
 #include "opengl_patch.h"
 #include "gfx_patch.h"
 #include "scripts_patch.h"
+#include "sapdfr/sapdfr.h"
 
 #include "libc_bridge.h"
 
@@ -530,6 +531,9 @@ int ProcessEvents(void) {
       input_cheat = 0;
   }
 
+  // SAPDFR police mod: runs once per frame on the game thread.
+  sapdfr_update();
+
   return 0; // 1 is exit!
 }
 
@@ -880,6 +884,9 @@ void patch_game(void) {
 
   // TODO: implement touch here
   hook_addr(so_symbol(&gtasa_mod, "_Z13ProcessEventsb"), (uintptr_t)ProcessEvents);
+
+  // SAPDFR police mod
+  sapdfr_init();
 
   // no adjustable
   hook_addr(so_symbol(&gtasa_mod, "_ZN14CAdjustableHUD10SaveToDiskEv"), (uintptr_t)ret0);

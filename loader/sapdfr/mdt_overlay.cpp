@@ -1,0 +1,284 @@
+/* mdt_overlay.cpp -- SAPDFR: the Mobile Data Terminal (police tablet)
+ *
+ * Drawn on top of the game right before each frame is shown, using imgui
+ * (the same UI library the port's Configurator app uses).
+ *
+ *   - Slides up from the bottom of the screen.
+ *   - Buttons can be tapped, or picked with the D-pad and Cross.
+ *   - While it is open, jni_patch.c hides all input from the game.
+ *
+ * This file only DRAWS. The contents (text and buttons) are filled in by
+ * sapdfr.c every frame, and tapped buttons are handed back to sapdfr.c
+ * through mdt.pending_action.
+ */
+
+#include <vitaGL.h>
+#include <imgui_vita.h>
+#include <string.h>
+
+#include "ui.h"
+
+extern "C" int SCREEN_W;
+extern "C" int SCREEN_H;
+
+static bool initialised = false;
+static float slide = 0.0f;  // 0 = hidden, 1 = fully open
+
+/* ---------- colours ---------- */
+
+static const ImVec4 COL_BG       = ImVec4(0.06f, 0.08f, 0.13f, 0.96f);
+static const ImVec4 COL_HEADER   = ImVec4(0.08f, 0.20f, 0.45f, 1.00f);
+static const ImVec4 COL_PANEL    = ImVec4(0.10f, 0.13f, 0.20f, 1.00f);
+static const ImVec4 COL_TAB      = ImVec4(0.14f, 0.18f, 0.27f, 1.00f);
+static const ImVec4 COL_TAB_ON   = ImVec4(0.17f, 0.40f, 0.80f, 1.00f);
+static const ImVec4 COL_BTN      = ImVec4(0.20f, 0.25f, 0.36f, 1.00f);
+static const ImVec4 COL_PRIMARY  = ImVec4(0.15f, 0.50f, 0.25f, 1.00f);
+static const ImVec4 COL_DANGER   = ImVec4(0.60f, 0.15f, 0.15f, 1.00f);
+static const ImVec4 COL_DISABLED = ImVec4(0.16f, 0.17f, 0.20f, 1.00f);
+static const ImVec4 COL_ALERT    = ImVec4(0.85f, 0.55f, 0.05f, 1.00f);
+
+static ImVec4 text_colour(char code) {
+  switch (code) {
+    case 'r': return ImVec4(1.00f, 0.35f, 0.35f, 1.0f);
+    case 'g': return ImVec4(0.40f, 0.95f, 0.45f, 1.0f);
+    case 'b': return ImVec4(0.45f, 0.70f, 1.00f, 1.0f);
+    case 'y': return ImVec4(1.00f, 0.85f, 0.30f, 1.0f);
+    default:  return ImVec4(0.92f, 0.94f, 0.97f, 1.0f);
+  }
+}
+
+/* Draws text that uses the game's colour codes (~r~, ~g~, ~n~ ...). */
+static void coloured_text(const char *s) {
+  ImVec4 colour = text_colour('w');
+  char segment[256];
+  int len = 0;
+  bool line_has_text = false;
+
+  auto flush = [&]() {
+    if (len == 0)
+      return;
+    segment[len] = 0;
+    if (line_has_text)
+      ImGui::SameLine(0.0f, 0.0f);
+    ImGui::TextColored(colour, "%s", segment);
+    line_has_text = true;
+    len = 0;
+  };
+
+  for (const char *p = s; *p; p++) {
+    if (p[0] == '~' && p[1] && p[2] == '~') {
+      char code = p[1];
+      flush();
+      if (code == 'n') {
+        if (!line_has_text)
+          ImGui::TextUnformatted(" ");
+        line_has_text = false;
+      } else {
+        colour = text_colour(code);
+      }
+      p += 2;
+      continue;
+    }
+    if (len < (int)sizeof(segment) - 1)
+      segment[len++] = *p;
+  }
+  flush();
+}
+
+static bool styled_button(const char *label, int style, ImVec2 size) {
+  ImVec4 c = COL_BTN;
+  if (style == BTN_PRIMARY) c = COL_PRIMARY;
+  if (style == BTN_DANGER) c = COL_DANGER;
+  if (style == BTN_DISABLED) c = COL_DISABLED;
+  ImGui::PushStyleColor(ImGuiCol_Button, c);
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(c.x + 0.08f, c.y + 0.08f, c.z + 0.08f, 1.0f));
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(c.x + 0.15f, c.y + 0.15f, c.z + 0.15f, 1.0f));
+  bool pressed = ImGui::Button(label, size);
+  ImGui::PopStyleColor(3);
+  return pressed && style != BTN_DISABLED;
+}
+
+static void init_imgui(void) {
+  ImGui::CreateContext();
+  ImGui_ImplVitaGL_Init();
+  ImGui_ImplVitaGL_TouchUsage(true);
+  ImGui_ImplVitaGL_GamepadUsage(true);
+  ImGuiIO &io = ImGui::GetIO();
+  io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+  io.MouseDrawCursor = false;
+  io.IniFilename = NULL;  // do not write imgui.ini to the memory card
+
+  ImGuiStyle &style = ImGui::GetStyle();
+  ImGui::StyleColorsDark();
+  style.WindowRounding = 10.0f;
+  style.ChildRounding = 6.0f;
+  style.FrameRounding = 6.0f;
+  style.WindowBorderSize = 0.0f;
+  style.ItemSpacing = ImVec2(8.0f, 8.0f);
+  style.Colors[ImGuiCol_WindowBg] = COL_BG;
+  style.Colors[ImGuiCol_ChildBg] = COL_PANEL;
+  style.Colors[ImGuiCol_NavHighlight] = ImVec4(1.0f, 0.85f, 0.3f, 1.0f);
+  initialised = true;
+}
+
+static void draw_tab_handle(float scale) {
+  // The small "MDT" pull-up tab at the bottom middle of the screen.
+  ImGui::SetNextWindowPos(ImVec2(420.0f * scale, 510.0f * scale), ImGuiCond_Always);
+  ImGui::SetNextWindowSize(ImVec2(120.0f * scale, 34.0f * scale), ImGuiCond_Always);
+  ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.08f, 0.20f, 0.45f, mdt.alert ? 0.95f : 0.75f));
+  ImGui::Begin("##mdt_handle", NULL,
+               ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+               ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
+               ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
+  ImGui::SetCursorPosX(30.0f * scale);
+  ImGui::TextColored(mdt.alert ? COL_ALERT : ImVec4(1, 1, 1, 1), "^ MDT");
+  ImGui::End();
+  ImGui::PopStyleColor();
+}
+
+static void draw_terminal(float scale) {
+  const float W = 960.0f * scale, H = 544.0f * scale;
+  const float panel_w = W * 0.94f, panel_h = H * 0.86f;
+  const float x = (W - panel_w) * 0.5f;
+  float eased = 1.0f - (1.0f - slide) * (1.0f - slide);
+  const float y = H - panel_h * eased - 6.0f * scale;
+
+  ImGui::SetNextWindowPos(ImVec2(x, y), ImGuiCond_Always);
+  ImGui::SetNextWindowSize(ImVec2(panel_w, panel_h), ImGuiCond_Always);
+  ImGui::Begin("##mdt", NULL,
+               ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+               ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings);
+
+  // Header bar
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, COL_HEADER);
+  ImGui::BeginChild("##header", ImVec2(0, 40.0f * scale), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoNav);
+  ImGui::SetCursorPos(ImVec2(12.0f * scale, 10.0f * scale));
+  ImGui::TextColored(ImVec4(1, 1, 1, 1), "SAPDFR  MOBILE DATA TERMINAL");
+  ImGui::SameLine(panel_w * 0.40f);
+  ImGui::TextColored(ImVec4(0.8f, 0.9f, 1.0f, 1.0f), "%s", mdt.header);
+  ImGui::EndChild();
+  ImGui::PopStyleColor();
+
+  // Left: tab buttons
+  static const char *tab_names[TAB_COUNT] = { "Actions", "Callout", "Backup", "Records", "Shift" };
+  const float left_w = 170.0f * scale;
+  const float body_h = panel_h - 70.0f * scale;
+  ImGui::BeginChild("##tabs", ImVec2(left_w, body_h), false, ImGuiWindowFlags_NoScrollbar);
+  for (int i = 0; i < TAB_COUNT; i++) {
+    ImVec4 c = (mdt.tab == i) ? COL_TAB_ON : COL_TAB;
+    if (i == TAB_CALLOUT && mdt.alert && mdt.tab != i)
+      c = COL_ALERT;
+    ImGui::PushStyleColor(ImGuiCol_Button, c);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, c);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, COL_TAB_ON);
+    if (ImGui::Button(tab_names[i], ImVec2(left_w - 8.0f * scale, 52.0f * scale)))
+      mdt.tab = i;
+    ImGui::PopStyleColor(3);
+  }
+  if (styled_button("Close", BTN_NORMAL, ImVec2(left_w - 8.0f * scale, 44.0f * scale)))
+    mdt_close();
+  ImGui::EndChild();
+
+  // Right: the selected tab's text and buttons
+  ImGui::SameLine();
+  ImGui::BeginChild("##content", ImVec2(0, body_h), true);
+  MdtTab *t = &mdt.tabs[mdt.tab];
+  coloured_text(t->text);
+  if (t->num_buttons > 0) {
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+    float bw = (ImGui::GetContentRegionAvailWidth() - 8.0f * scale) * 0.5f;
+    for (int i = 0; i < t->num_buttons; i++) {
+      MdtButton *b = &t->buttons[i];
+      ImGui::PushID(i);
+      if (styled_button(b->label, b->style, ImVec2(bw, 50.0f * scale)))
+        mdt.pending_action = b->id;
+      ImGui::PopID();
+      if (i % 2 == 0 && i + 1 < t->num_buttons)
+        ImGui::SameLine();
+    }
+  }
+  ImGui::EndChild();
+
+  ImGui::End();
+}
+
+extern "C" void mdt_overlay_render(void) {
+  // Slide animation
+  float target = mdt.open ? 1.0f : 0.0f;
+  if (slide < target) slide = (slide + 0.12f > 1.0f) ? 1.0f : slide + 0.12f;
+  if (slide > target) slide = (slide - 0.16f < 0.0f) ? 0.0f : slide - 0.16f;
+
+  bool show_terminal = slide > 0.0f;
+  bool show_handle = mdt.show_tab_handle && !mdt.open && slide == 0.0f;
+  if (!show_terminal && !show_handle)
+    return;
+
+  if (!initialised)
+    init_imgui();
+
+  // Save the game's drawing state so the game keeps rendering correctly
+  // after we draw on top of it.
+  GLint program, framebuffer, array_buffer, element_buffer, active_texture, texture;
+  GLint viewport[4], scissor[4];
+  GLint blend_src_rgb, blend_dst_rgb, blend_src_a, blend_dst_a, blend_eq_rgb, blend_eq_a;
+  GLboolean depth_mask;
+  GLboolean blend_on = glIsEnabled(GL_BLEND);
+  GLboolean cull_on = glIsEnabled(GL_CULL_FACE);
+  GLboolean depth_on = glIsEnabled(GL_DEPTH_TEST);
+  GLboolean scissor_on = glIsEnabled(GL_SCISSOR_TEST);
+  glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+  glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
+  glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &array_buffer);
+  glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &element_buffer);
+  glGetIntegerv(GL_ACTIVE_TEXTURE, &active_texture);
+  glActiveTexture(GL_TEXTURE0);
+  glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+  glGetIntegerv(GL_VIEWPORT, viewport);
+  glGetIntegerv(GL_SCISSOR_BOX, scissor);
+  glGetIntegerv(GL_BLEND_SRC_RGB, &blend_src_rgb);
+  glGetIntegerv(GL_BLEND_DST_RGB, &blend_dst_rgb);
+  glGetIntegerv(GL_BLEND_SRC_ALPHA, &blend_src_a);
+  glGetIntegerv(GL_BLEND_DST_ALPHA, &blend_dst_a);
+  glGetIntegerv(GL_BLEND_EQUATION_RGB, &blend_eq_rgb);
+  glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &blend_eq_a);
+  glGetBooleanv(GL_DEPTH_WRITEMASK, &depth_mask);
+
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  glUseProgram(0);
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+  glViewport(0, 0, SCREEN_W, SCREEN_H);
+  glBlendEquation(GL_FUNC_ADD);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+  float scale = (float)SCREEN_W / 960.0f;
+  ImGui::GetIO().FontGlobalScale = 1.5f * scale;
+
+  ImGui_ImplVitaGL_NewFrame();
+  if (show_terminal)
+    draw_terminal(scale);
+  else
+    draw_tab_handle(scale);
+  ImGui::Render();
+  ImGui_ImplVitaGL_RenderDrawData(ImGui::GetDrawData());
+
+  // Put the game's drawing state back.
+  glDisable(GL_TEXTURE_2D);
+  glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+  glUseProgram(program);
+  glBindBuffer(GL_ARRAY_BUFFER, array_buffer);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, element_buffer);
+  glBindTexture(GL_TEXTURE_2D, texture);
+  glActiveTexture(active_texture);
+  glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+  glScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
+  glBlendFuncSeparate(blend_src_rgb, blend_dst_rgb, blend_src_a, blend_dst_a);
+  glBlendEquationSeparate(blend_eq_rgb, blend_eq_a);
+  glDepthMask(depth_mask);
+  if (blend_on) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+  if (cull_on) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
+  if (depth_on) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+  if (scissor_on) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
+}

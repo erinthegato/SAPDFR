@@ -1,3 +1,66 @@
+# SAPDFR - San Andreas Police Department First Response (PS Vita)
+
+A police mod for **GTA: San Andreas on PS Vita**, inspired by LSPDFR. Go on duty, take
+callouts from dispatch, pull cars over, chase and arrest suspects, and call backup, all
+from a touch-friendly **MDT** (police tablet) that slides up over the game.
+
+SAPDFR is built into a fork of TheFloW's GTA: SA Vita loader (below). It is a fan
+project and is not affiliated with LSPDFR, Rockstar Games or Take-Two.
+
+> **Status: early test build.** It compiles, but it has not been tested on a real Vita yet.
+> Expect bugs. Back up your saves (`ux0:data/gtasa/` save files) before trying it.
+
+## Install
+
+1. Set up the normal GTA: SA Vita port first (see "Setup Instructions" further down).
+2. Download `GTASA.vpk` from this repo's **Releases -> nightly** (or the latest
+   **Actions** run -> `SAPDFR-vpk` artifact).
+3. Install it with VitaShell. It replaces the normal GTA: SA bubble and uses the same game data.
+
+## How to play
+
+| What | How |
+| --- | --- |
+| Open / close the MDT | **SELECT + R1**, or tap the **^ MDT** tab at the bottom of the screen |
+| Use the MDT | Tap buttons, or use the D-pad + Cross. **Circle** closes it |
+| Go on duty | Stand near a police station (or sit in a police car), open the MDT -> **Go on duty** |
+| Go off duty | MDT -> **Shift** tab -> **Go off duty** |
+
+While the MDT is open the game does not get any input (the world keeps moving, so
+stop your car first).
+
+### Features
+
+- **Duty**: uniform for the area you are in (LSPD, SFPD, LVPD or Sheriff), nightstick,
+  pistol, shotgun and armour. Police leave you alone while on duty.
+- **Callouts**: Stolen Vehicle, Street Fight, Armed Robbery, Suspicious Person, Shots Fired,
+  Pursuit in Progress, Drunk Driver. Accept/decline in the MDT, follow the yellow blip.
+- **Suspects**: they may surrender, run (on foot or in a car) or fight. Order them to stop,
+  aim at runners to make them give up, then handcuff, frisk and run their ID.
+- **Custody**: put a cuffed suspect in your police car and drive to any police station to
+  book them, or call a **transport unit** to take them.
+- **Traffic stops**: in a police car, drive behind a vehicle -> MDT -> **Pull over vehicle ahead**.
+  Walk to the driver: check licence & registration, ticket, warning, or order them out.
+  Some drivers run.
+- **Backup**: patrol units drive to you or chase fleeing vehicles; officers get out and help.
+- **MDT records**: names, licence status, warrants and plates of everyone you check.
+- **Stats**: shift report and career totals (saved to `ux0:data/gtasa/sapdfr_career.txt`).
+
+### Good to know
+
+- **Go off duty before saving the game**, so CJ is back in his own clothes in the save.
+- Callouts pause while you are on a story mission.
+- If you die or get busted, the current situation is cleared but you stay on duty.
+
+### How it works (for the curious)
+
+The mod drives the game's own script engine: it builds one-command scripts in memory and
+runs them with `CRunningScript::ProcessOneCommand`, the same way Rockstar's missions spawn
+people, give orders and add radar blips. All the SAPDFR code is in `loader/sapdfr/`.
+The MDT is drawn with imgui on top of each frame in `swapBuffers()` (`loader/jni_patch.c`).
+
+---
+
 # GTA: SA Vita
 
 <p align="center"><img src="./screenshots/game.png"></p>

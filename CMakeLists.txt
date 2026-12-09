@@ -10,9 +10,9 @@ endif()
 
 project(GTASA.elf C CXX)
 include("${VITASDK}/share/vita.cmake" REQUIRED)
-set(VITA_APP_NAME "GTA: SA")
+set(VITA_APP_NAME "GTA: SA - SAPDFR")
 set(VITA_TITLEID  "GTASA0000")
-set(VITA_VERSION  "02.10")
+set(VITA_VERSION  "02.11")
 set(VITA_MKSFOEX_FLAGS "-d ATTRIBUTE2=12")
 
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -g -Wl,-q,--wrap,memcpy,--wrap,memmove,--wrap,memset -D_GNU_SOURCE -Wall -O3 -mfloat-abi=softfp")
@@ -30,12 +30,23 @@ add_executable(GTASA.elf
   loader/opengl_patch.c
   loader/gfx_patch.c
   loader/scripts_patch.c
+  loader/sapdfr/game.c
+  loader/sapdfr/ui.c
+  loader/sapdfr/people.c
+  loader/sapdfr/world.c
+  loader/sapdfr/suspects.c
+  loader/sapdfr/backup.c
+  loader/sapdfr/callouts.c
+  loader/sapdfr/traffic.c
+  loader/sapdfr/sapdfr.c
+  loader/sapdfr/mdt_overlay.cpp
 )
 
 add_dependencies(GTASA.elf companion.bin)
 
 target_link_libraries(GTASA.elf
   -Wl,--whole-archive pthread -Wl,--no-whole-archive
+  imgui
   stdc++
   openal
   vitaGL
@@ -109,3 +120,6 @@ add_custom_target(copy
   DEPENDS eboot.bin
   DEPENDS companion.bin
 )
+
+# SAPDFR: the imgui headers used by the MDT overlay need C++17
+set_source_files_properties(loader/sapdfr/mdt_overlay.cpp PROPERTIES COMPILE_FLAGS "-std=gnu++17")

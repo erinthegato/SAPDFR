@@ -16,6 +16,7 @@
 #include "main.h"
 #include "config.h"
 #include "so_util.h"
+#include "sapdfr/ui.h"
 
 enum MethodIDs {
   UNKNOWN = 0,
@@ -103,7 +104,7 @@ int GetGamepadType(int port) {
 }
 
 int GetGamepadButtons(int port) {
-  if (input_cheat)
+  if (input_cheat || sapdfr_blocks_game_input())
     return 0;
 
   int mask = 0;
@@ -141,8 +142,15 @@ int GetGamepadButtons(int port) {
   if ((mask & 0x20) && (mask & 0x40))
     mask &= ~(0x20 | 0x40);
 
+  // SAPDFR: SELECT + R1 opens the MDT, so hide that combo from the game
+  if (sapdfr_blocked_buttons() & SCE_CTRL_SELECT)
+    mask &= ~(0x20 | 0x80);
+
   if (port == 0) {
     for (int i = 0; i < touch_front.reportNum; i++) {
+      // SAPDFR: a tap on the MDT tab is not a game button
+      if (sapdfr_touch_on_tab(touch_front.report[i].x / 2, touch_front.report[i].y / 2))
+        continue;
       if (touch_front.report[i].y >= (panelInfoFront.minAaY + panelInfoFront.maxAaY) / 2) {
         if (touch_front.report[i].x < (panelInfoFront.minAaX + panelInfoFront.maxAaX) / 2) {
           if (touch_front.report[i].x >= config.touch_x_margin)
@@ -159,7 +167,7 @@ int GetGamepadButtons(int port) {
 }
 
 float GetGamepadAxis(int port, int axis) {
-  if (input_cheat)
+  if (input_cheat || sapdfr_blocks_game_input())
     return 0.0f;
 
   float val = 0.0f;
@@ -225,6 +233,8 @@ float GetGamepadAxis(int port, int axis) {
 }
 
 int swapBuffers(void) {
+  // SAPDFR: draw the MDT overlay on top of the finished game frame
+  mdt_overlay_render();
   vglSwapBuffers(input_cheat ? GL_TRUE : GL_FALSE);
   return 1;
 }

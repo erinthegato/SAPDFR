@@ -1,0 +1,118 @@
+# Builds GTASA.vpk (GTA: SA Vita loader + SAPDFR police mod) on GitHub's servers.
+#
+# Every push builds a new VPK. Download it from:
+#   - the "Actions" tab -> latest run -> "SAPDFR-vpk" artifact, or
+#   - the "nightly" release (handy for downloading on the Vita itself).
+
+name: Build SAPDFR
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # VitaSDK built for the "softfp" float ABI, which libGTASA.so needs.
+    container: atamanenko/vitasdk-softfp:latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y git make cmake python3 wget bzip2 patch
+
+      - name: Build libraries (softfp)
+        env:
+          CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+        run: |
+          set -e
+          TOOLCHAIN="-DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5"
+          mkdir -p deps && cd deps
+
+          echo "::group::kubridge"
+          git clone --depth 1 https://github.com/TheOfficialFloW/kubridge.git
+          mkdir -p kubridge/build && cd kubridge/build
+          cmake .. -DCMAKE_POLICY_VERSION_MINIMUM=3.5 && make -j$(nproc) install
+          cd ../..
+          echo "::endgroup::"
+
+          echo "::group::mpg123"
+          MPG=1.33.7
+          wget -q https://www.mpg123.de/download/mpg123-$MPG.tar.bz2 || \
+            wget -q https://downloads.sourceforge.net/project/mpg123/mpg123/$MPG/mpg123-$MPG.tar.bz2
+          tar xjf mpg123-$MPG.tar.bz2
+          wget -q https://raw.githubusercontent.com/vitasdk/packages/master/mpg123/mpg123.patch
+          cd mpg123-$MPG
+          patch -p1 < ../mpg123.patch
+          mkdir _build && cd _build
+          cmake ../ports/cmake $TOOLCHAIN -DCMAKE_INSTALL_PREFIX=$VITASDK/arm-vita-eabi \
+            -DCMAKE_C_FLAGS='-DDONT_CATCH_SIGNALS -mfloat-abi=softfp' \
+            -DACCURATE_ROUNDING=OFF -DHAVE_IPV6=0 -DHAVE_NETWORK=0 -DBUILD_SHARED_LIBS=OFF
+          make -j$(nproc) install
+          cd ../..
+          echo "::endgroup::"
+
+          echo "::group::openal-soft"
+          git clone --depth 1 -b vita-1.19.1 https://github.com/isage/openal-soft.git
+          cd openal-soft/build
+          cmake .. $TOOLCHAIN -DCMAKE_C_FLAGS=-mfloat-abi=softfp && make -j$(nproc) install
+          cd ../..
+          echo "::endgroup::"
+
+          echo "::group::math-neon"
+          git clone --depth 1 https://github.com/Rinnegatamante/math-neon.git
+          make -C math-neon -j$(nproc) install
+          echo "::endgroup::"
+
+          echo "::group::SceShaccCgExt + vitaShaRK"
+          git clone --depth 1 https://github.com/bythos14/SceShaccCgExt.git
+          mkdir -p SceShaccCgExt/build && cd SceShaccCgExt/build
+          cmake .. -DCMAKE_POLICY_VERSION_MINIMUM=3.5 && make -j$(nproc) install
+          cd ../..
+          git clone --depth 1 https://github.com/Rinnegatamante/vitaShaRK.git
+          make -C vitaShaRK -j$(nproc) install
+          echo "::endgroup::"
+
+          echo "::group::imgui-vita"
+          git clone --depth 1 https://github.com/Rinnegatamante/imgui-vita.git
+          make -C imgui-vita -j$(nproc) install
+          echo "::endgroup::"
+
+          echo "::group::vitaGL"
+          git clone --depth 1 https://github.com/Rinnegatamante/vitaGL.git
+          make -C vitaGL SOFTFP_ABI=1 HAVE_SHADER_CACHE=1 SHARED_RENDERTARGETS=1 DRAW_SPEEDHACK=1 \
+            TEXTURES_SPEEDHACK=1 SAMPLERS_SPEEDHACK=1 NO_DEBUG=1 -j$(nproc) install
+          echo "::endgroup::"
+
+      - name: Build GTASA.vpk
+        run: |
+          set -e
+          make -C libc_bridge install
+          mkdir -p build && cd build
+          cmake .. -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          make -j$(nproc)
+          ls -la GTASA.vpk
+
+      - name: Upload VPK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SAPDFR-vpk
+          path: build/GTASA.vpk
+
+      - name: Publish nightly release
+        if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nightly
+          name: SAPDFR nightly
+          prerelease: true
+          files: build/GTASA.vpk
+          body: |
+            Latest automatic build of GTA: SA Vita with the SAPDFR police mod.
+            Install GTASA.vpk with VitaShell over your existing GTA: SA install (your game data stays the same).
