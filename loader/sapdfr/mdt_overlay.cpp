@@ -244,6 +244,11 @@ extern "C" void mdt_overlay_render(void) {
   GLboolean cull_on = glIsEnabled(GL_CULL_FACE);
   GLboolean depth_on = glIsEnabled(GL_DEPTH_TEST);
   GLboolean scissor_on = glIsEnabled(GL_SCISSOR_TEST);
+  GLboolean stencil_on = glIsEnabled(GL_STENCIL_TEST);
+  GLboolean alpha_test_on = glIsEnabled(GL_ALPHA_TEST);
+  GLboolean offset_on = glIsEnabled(GL_POLYGON_OFFSET_FILL);
+  GLboolean color_mask[4] = { GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE };
+  glGetBooleanv(GL_COLOR_WRITEMASK, color_mask);
   glGetIntegerv(GL_CURRENT_PROGRAM, &program);
   glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
   glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &array_buffer);
@@ -268,6 +273,14 @@ extern "C" void mdt_overlay_render(void) {
   glViewport(0, 0, SCREEN_W, SCREEN_H);
   glBlendEquation(GL_FUNC_ADD);
   glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  // The game can end its frame with settings that would hide anything drawn
+  // after it (stencil/alpha tests, a closed colour mask). Open them up.
+  glDisable(GL_STENCIL_TEST);
+  glDisable(GL_ALPHA_TEST);
+  glDisable(GL_POLYGON_OFFSET_FILL);
+  glDisable(GL_DEPTH_TEST);
+  glDepthMask(GL_FALSE);
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 
   float scale = (float)SCREEN_W / 960.0f;
   ImGui::GetIO().FontGlobalScale = 1.5f * scale;
@@ -282,6 +295,9 @@ extern "C" void mdt_overlay_render(void) {
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fb);
     glGetIntegerv(GL_VIEWPORT, vp);
     sapdfr_log("overlay: drawing MDT (saved fb=%d viewport=%d,%d %dx%d)", fb, vp[0], vp[1], vp[2], vp[3]);
+    sapdfr_log("overlay: game state blend=%d cull=%d depth=%d scissor=%d stencil=%d alphatest=%d offset=%d mask=%d%d%d%d prog=%d",
+               blend_on, cull_on, depth_on, scissor_on, stencil_on, alpha_test_on, offset_on,
+               color_mask[0], color_mask[1], color_mask[2], color_mask[3], program);
   }
   ImGui_ImplVitaGL_NewFrame();
   if (show_terminal)
@@ -289,7 +305,20 @@ extern "C" void mdt_overlay_render(void) {
   else
     draw_tab_handle(scale);
   ImGui::Render();
-  ImGui_ImplVitaGL_RenderDrawData(ImGui::GetDrawData());
+  ImDrawData *draw_data = ImGui::GetDrawData();
+  static int logged_draws = 0;
+  if (show_terminal && logged_draws < 3) {
+    logged_draws++;
+    sapdfr_log("overlay: draw lists=%d vertices=%d indices=%d slide=%.2f gl_error_before=%x",
+               draw_data ? draw_data->CmdListsCount : -1, draw_data ? draw_data->TotalVtxCount : -1,
+               draw_data ? draw_data->TotalIdxCount : -1, slide, glGetError());
+  }
+  ImGui_ImplVitaGL_RenderDrawData(draw_data);
+  if (show_terminal && logged_draws <= 3) {
+    GLenum err = glGetError();
+    if (err)
+      sapdfr_log("overlay: gl error after draw %x", err);
+  }
 
   // Hand taps back to the game thread.
   if (view.open && (clicked_tab >= 0 || clicked_action || close_clicked)) {
@@ -322,4 +351,8 @@ extern "C" void mdt_overlay_render(void) {
   if (cull_on) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
   if (depth_on) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
   if (scissor_on) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
+  if (stencil_on) glEnable(GL_STENCIL_TEST); else glDisable(GL_STENCIL_TEST);
+  if (alpha_test_on) glEnable(GL_ALPHA_TEST); else glDisable(GL_ALPHA_TEST);
+  if (offset_on) glEnable(GL_POLYGON_OFFSET_FILL); else glDisable(GL_POLYGON_OFFSET_FILL);
+  glColorMask(color_mask[0], color_mask[1], color_mask[2], color_mask[3]);
 }
