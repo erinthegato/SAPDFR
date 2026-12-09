@@ -42,8 +42,6 @@ add_executable(GTASA.elf
   loader/sapdfr/mdt_overlay.cpp
 )
 
-add_dependencies(GTASA.elf companion.bin)
-
 target_link_libraries(GTASA.elf
   -Wl,--whole-archive pthread -Wl,--no-whole-archive
   imgui
@@ -101,6 +99,7 @@ target_link_libraries(companion
 )
 
 vita_create_self(companion.bin companion UNSAFE)
+add_dependencies(GTASA.elf companion.bin)
 
 vita_create_self(eboot.bin GTASA.elf UNSAFE)
 vita_create_vpk(GTASA.vpk ${VITA_TITLEID} eboot.bin
