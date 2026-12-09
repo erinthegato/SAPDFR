@@ -37,6 +37,7 @@
 #define ARG_INT32      0x01
 #define ARG_LOCAL_VAR  0x03
 #define ARG_FLOAT      0x06
+#define ARG_STRING8    0x09
 
 #define MAX_OUTPUTS 8
 
@@ -106,6 +107,16 @@ int cmd(uint16_t opcode, const char *format, ...) {
         *p++ = ARG_FLOAT;
         memcpy(p, &v, 4);
         p += 4;
+        break;
+      }
+      case 's': {
+        // short text label, e.g. an IPL or GXT name (max 7 characters)
+        const char *text = va_arg(args, const char *);
+        char label[8] = { 0 };
+        strncpy(label, text, 7);
+        *p++ = ARG_STRING8;
+        memcpy(p, label, 8);
+        p += 8;
         break;
       }
       case 'I':

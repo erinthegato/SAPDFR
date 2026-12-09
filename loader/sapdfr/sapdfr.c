@@ -449,6 +449,29 @@ static void run_action(int action, Vec3 pp) {
   }
 }
 
+/* ---------- all islands unlocked ----------
+ * Does the same as Rockstar's developer start in main.scm: stat 181 ("cities
+ * unlocked") = 3 and the bridge barricades removed. Checked every few seconds
+ * because some story missions set the stat back. */
+#define STAT_CITIES_UNLOCKED 181
+static int barriers_removed = 0;
+static unsigned int unlock_check_time = 0;
+
+static void keep_islands_unlocked(void) {
+  if (game_time() < unlock_check_time)
+    return;
+  unlock_check_time = game_time() + 5000;
+  int cities = 0;
+  cmd(OP_GET_INT_STAT, "iI", STAT_CITIES_UNLOCKED, &cities);
+  if (cities < 3)
+    cmd(OP_SET_INT_STAT, "ii", STAT_CITIES_UNLOCKED, 3);
+  if (!barriers_removed) {
+    cmd(OP_REMOVE_IPL, "s", "BARRIERS1");
+    cmd(OP_REMOVE_IPL, "s", "BARRIERS2");
+    barriers_removed = 1;
+  }
+}
+
 /* ---------- entry points ---------- */
 
 void sapdfr_init(void) {
@@ -461,6 +484,8 @@ static void forget_everything(void) {
   on_duty = 0;
   duty_loading = 0;
   uniform_on = 0;
+  barriers_removed = 0;
+  unlock_check_time = 0;
   last_police_car = NO_HANDLE;
   callouts_clear();
   traffic_clear();
@@ -492,6 +517,7 @@ void sapdfr_update(void) {
   }
 
   ui_read_buttons();
+  keep_islands_unlocked();
 
   int player = player_ped();
   if (!ped_exists(player))

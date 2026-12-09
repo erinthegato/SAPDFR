@@ -34,6 +34,7 @@ int game_player_on_story_mission(void);
  *
  * cmd(opcode, "format", values...)
  *   format letters:  i = whole number      f = decimal number
+ *                    s = short text label (7 characters max)
  *                    I = give back a whole number (pass a pointer)
  *                    F = give back a decimal number (pass a pointer)
  *
@@ -190,6 +191,9 @@ enum {
   OP_GET_RANDOM_CAR_MODEL_IN_MEMORY   = 0x09B2,
   OP_SET_CHAR_WANTED_BY_POLICE        = 0x09B6,
   OP_SET_PLAYER_MODEL                 = 0x09C7,
+  OP_SET_INT_STAT                     = 0x0629,
+  OP_GET_INT_STAT                     = 0x0652,
+  OP_REMOVE_IPL                       = 0x0777,
 };
 
 /* Values for some command settings */

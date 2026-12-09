@@ -56,6 +56,9 @@ stop your car first).
 - **Backup**: patrol units drive to you or chase fleeing vehicles; officers get out and help.
 - **MDT records**: names, licence status, warrants and plates of everyone you check.
 - **Stats**: shift report and career totals (saved to `ux0:data/gtasa/sapdfr_career.txt`).
+- **Free roam**: all islands are unlocked (no bridge barricades, no wanted level for crossing),
+  and a new game skips the intro and "In the Beginning": you start at Grove Street with
+  control, and the story continues from Big Smoke's marker as normal.
 
 ### Good to know
 
