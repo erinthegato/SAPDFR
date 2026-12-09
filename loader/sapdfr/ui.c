@@ -18,6 +18,7 @@
 #include "../main.h"
 #include "game.h"
 #include "ui.h"
+#include "log.h"
 
 #define HELP_MAX_CHARS 380
 #define SUBTITLE_SLOTS 8
@@ -138,6 +139,10 @@ int ui_held(unsigned int button) {
 int ui_menu_combo_pressed(void) {
   int both_now = (buttons_now & SCE_CTRL_SELECT) && (buttons_now & SCE_CTRL_R1);
   int both_before = (buttons_before & SCE_CTRL_SELECT) && (buttons_before & SCE_CTRL_R1);
+  if ((buttons_now & SCE_CTRL_SELECT) && !(buttons_before & SCE_CTRL_SELECT))
+    sapdfr_log("SELECT pressed, buttons=%08X", buttons_now);
+  if (both_now && !both_before)
+    sapdfr_log("SELECT+R1 combo");
   return both_now && !both_before;
 }
 
@@ -168,6 +173,7 @@ unsigned int sapdfr_blocked_buttons(void) {
 
 void mdt_open(void) {
   if (!mdt.open) {
+    sapdfr_log("MDT open");
     mdt.open = 1;
     mdt.pending_action = 0;
     if (mdt.alert)
@@ -177,6 +183,7 @@ void mdt_open(void) {
 
 void mdt_close(void) {
   if (mdt.open) {
+    sapdfr_log("MDT close");
     mdt.open = 0;
     overlay_closed_us = now_us();
   }

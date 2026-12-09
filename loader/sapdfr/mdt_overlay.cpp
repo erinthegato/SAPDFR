@@ -17,6 +17,7 @@
 #include <string.h>
 
 #include "ui.h"
+#include "log.h"
 
 extern "C" int SCREEN_W;
 extern "C" int SCREEN_H;
@@ -106,6 +107,7 @@ static bool styled_button(const char *label, int style, ImVec2 size) {
 }
 
 static void init_imgui(void) {
+  sapdfr_log("overlay: imgui init, screen %dx%d", SCREEN_W, SCREEN_H);
   ImGui::CreateContext();
   ImGui_ImplVitaGL_Init();
   ImGui_ImplVitaGL_TouchUsage(true);
@@ -212,6 +214,9 @@ static void draw_terminal(float scale) {
 }
 
 extern "C" void mdt_overlay_render(void) {
+  static int render_calls = 0;
+  if (render_calls++ == 0)
+    sapdfr_log("overlay: first render call");
   mdt_lock();
   memcpy(&view, &mdt, sizeof(view));
   mdt_unlock();
@@ -270,6 +275,14 @@ extern "C" void mdt_overlay_render(void) {
   clicked_tab = -1;
   clicked_action = 0;
   close_clicked = false;
+  static bool logged_terminal = false;
+  if (show_terminal && !logged_terminal) {
+    logged_terminal = true;
+    GLint fb = 0, vp[4] = { 0 };
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fb);
+    glGetIntegerv(GL_VIEWPORT, vp);
+    sapdfr_log("overlay: drawing MDT (saved fb=%d viewport=%d,%d %dx%d)", fb, vp[0], vp[1], vp[2], vp[3]);
+  }
   ImGui_ImplVitaGL_NewFrame();
   if (show_terminal)
     draw_terminal(scale);

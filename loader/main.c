@@ -39,6 +39,7 @@
 #include "gfx_patch.h"
 #include "scripts_patch.h"
 #include "sapdfr/sapdfr.h"
+#include "sapdfr/log.h"
 
 #include "libc_bridge.h"
 
@@ -540,6 +541,9 @@ int ProcessEvents(void) {
 static void (* CGame__Process)(void);
 
 static void CGame__Process_Hook(void) {
+  static int calls = 0;
+  if (calls < 3)
+    sapdfr_log("CGame::Process hook called (%d)", ++calls);
   CGame__Process();
   sapdfr_update();
 }
@@ -910,6 +914,8 @@ void patch_game(void) {
     CGame__Process = (void *)*(uintptr_t *)game_process_slot;
     *(uintptr_t *)game_process_slot = (uintptr_t)CGame__Process_Hook;
   }
+  sapdfr_log("SAPDFR init: text_base=%08X CGame::Process slot=%08X original=%08X",
+             (unsigned)gtasa_mod.text_base, (unsigned)game_process_slot, (unsigned)(uintptr_t)CGame__Process);
 
   // no adjustable
   hook_addr(so_symbol(&gtasa_mod, "_ZN14CAdjustableHUD10SaveToDiskEv"), (uintptr_t)ret0);

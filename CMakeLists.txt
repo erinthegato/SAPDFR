@@ -30,6 +30,7 @@ add_executable(GTASA.elf
   loader/opengl_patch.c
   loader/gfx_patch.c
   loader/scripts_patch.c
+  loader/sapdfr/log.c
   loader/sapdfr/game.c
   loader/sapdfr/ui.c
   loader/sapdfr/people.c

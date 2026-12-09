@@ -17,6 +17,7 @@
 #include "../config.h"
 #include "sapdfr.h"
 #include "sapdfr_internal.h"
+#include "log.h"
 
 #define CAREER_FILE DATA_PATH "/sapdfr_career.txt"
 
@@ -477,7 +478,10 @@ static void keep_islands_unlocked(void) {
 void sapdfr_init(void) {
   game_init();
   ui_init();
+  game_init_log();
 }
+
+static int ready_message_shown = 0;
 
 /* After loading a save every handle we hold is stale: forget, don't touch. */
 static void forget_everything(void) {
@@ -486,6 +490,7 @@ static void forget_everything(void) {
   uniform_on = 0;
   barriers_removed = 0;
   unlock_check_time = 0;
+  ready_message_shown = 0;
   last_police_car = NO_HANDLE;
   callouts_clear();
   traffic_clear();
@@ -498,6 +503,11 @@ static void forget_everything(void) {
 }
 
 void sapdfr_update(void) {
+  static int first_call = 1;
+  if (first_call) {
+    first_call = 0;
+    sapdfr_log("sapdfr_update first call");
+  }
   if (!game_is_running()) {
     mdt_lock();
     if (mdt.open)
@@ -518,6 +528,12 @@ void sapdfr_update(void) {
 
   ui_read_buttons();
   keep_islands_unlocked();
+
+  if (!ready_message_shown) {
+    ready_message_shown = 1;
+    sapdfr_log("SAPDFR update running, player=%d", player_ped());
+    ui_help("~b~SAPDFR~w~ ready. ~y~SELECT + R1~w~ opens the MDT.");
+  }
 
   int player = player_ped();
   if (!ped_exists(player))

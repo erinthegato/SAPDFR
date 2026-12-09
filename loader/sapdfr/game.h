@@ -25,7 +25,8 @@ typedef struct {
 
 /* ---------- setup and game state ---------- */
 
-void game_init(void);               // find the game functions we need (call once)
+void game_init(void);
+void game_init_log(void);               // find the game functions we need (call once)
 int game_is_running(void);          // 1 = player is in the world, not paused, no cutscene
 unsigned int game_time(void);       // game clock in milliseconds
 int game_player_on_story_mission(void);

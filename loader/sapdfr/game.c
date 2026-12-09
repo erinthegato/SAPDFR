@@ -21,6 +21,7 @@
 
 #include "../main.h"
 #include "game.h"
+#include "log.h"
 
 /* ---- CRunningScript layout (libGTASA.so v2.00, 32-bit ARM) ---- */
 #define SCRIPT_SIZE          0x100
@@ -54,6 +55,13 @@ static uint32_t *CTimer__m_snTimeInMilliseconds;
 static uint8_t *CTimer__m_UserPause;
 static uint8_t *CTimer__m_CodePause;
 static uint8_t *CCutsceneMgr__ms_running;
+
+void game_init_log(void) {
+  sapdfr_log("symbols: Init=%p POC=%p FindPlayerPed=%p timer=%p upause=%p cpause=%p cutscene=%p",
+             CRunningScript__Init, CRunningScript__ProcessOneCommand, FindPlayerPed,
+             CTimer__m_snTimeInMilliseconds, CTimer__m_UserPause, CTimer__m_CodePause,
+             CCutsceneMgr__ms_running);
+}
 
 void game_init(void) {
   CRunningScript__Init = (void *)so_symbol(&gtasa_mod, "_ZN14CRunningScript4InitEv");
@@ -158,14 +166,27 @@ unsigned int game_time(void) {
   return *CTimer__m_snTimeInMilliseconds;
 }
 
-int game_is_running(void) {
+static int running_reason(void) {
   if (!FindPlayerPed || !FindPlayerPed(-1))
-    return 0;
-  if (*CTimer__m_UserPause || *CTimer__m_CodePause)
-    return 0;
+    return 1;  // no player yet
+  if (*CTimer__m_UserPause)
+    return 2;  // pause menu
+  if (*CTimer__m_CodePause)
+    return 3;  // paused by the game
   if (*CCutsceneMgr__ms_running)
-    return 0;
-  return 1;
+    return 4;  // cutscene
+  return 0;
+}
+
+int game_is_running(void) {
+  static int last = -1;
+  int reason = running_reason();
+  if (reason != last) {
+    static const char *names[] = { "RUNNING", "no player", "pause menu", "code pause", "cutscene" };
+    sapdfr_log("game state: %s", names[reason]);
+    last = reason;
+  }
+  return reason == 0;
 }
 
 int game_player_on_story_mission(void) {
