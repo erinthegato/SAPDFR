@@ -17,6 +17,17 @@ project and is not affiliated with LSPDFR, Rockstar Games or Take-Two.
    **Actions** run -> `SAPDFR-vpk` artifact).
 3. Install it with VitaShell. It replaces the normal GTA: SA bubble and uses the same game data.
 
+### One-click updates over Wi-Fi (Windows)
+
+1. On the Vita, open VitaShell and press **SELECT** to start FTP.
+2. On the PC, double-click **`Install SAPDFR to Vita.bat`** (it runs `tools/Install-SAPDFR.ps1`).
+
+It downloads the latest nightly build and copies the new files straight into
+`ux0:app/GTASA0000/`, so you do not have to reinstall the VPK. If the game is not
+installed yet, it uploads the VPK to `ux0:downloads/` for a one-time install.
+The first run asks for the Vita's IP and a read-only GitHub token (the repo is
+private). Both are remembered in `%APPDATA%\SAPDFR\settings.json`.
+
 ## How to play
 
 | What | How |
