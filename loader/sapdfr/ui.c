@@ -13,6 +13,7 @@
 #include <string.h>
 #include <psp2/touch.h>
 #include <pthread.h>
+#include <psp2/kernel/processmgr.h>
 
 #include "../main.h"
 #include "game.h"
@@ -94,7 +95,11 @@ static unsigned int buttons_now = 0;
 static unsigned int buttons_before = 0;
 static int tab_touched_now = 0;
 static int tab_touched_before = 0;
-static unsigned int overlay_closed_time = 0;
+static uint64_t overlay_closed_us = 0;  // real time the MDT last closed, 0 = never
+
+static uint64_t now_us(void) {
+  return sceKernelGetProcessTimeWide();
+}
 
 int sapdfr_touch_on_tab(int x, int y) {
   if (!mdt.show_tab_handle || mdt.open)
@@ -145,7 +150,9 @@ int sapdfr_blocks_game_input(void) {
   // you closed it with does not also fire in the game), the game sees nothing.
   if (mdt.open)
     return 1;
-  if (game_time() < overlay_closed_time + 300 && game_time() >= overlay_closed_time)
+  // Real time, not the game clock: the game clock sits near 0 on the main
+  // menu, which made this block all input there.
+  if (overlay_closed_us != 0 && now_us() - overlay_closed_us < 300000)
     return 1;
   return 0;
 }
@@ -171,7 +178,7 @@ void mdt_open(void) {
 void mdt_close(void) {
   if (mdt.open) {
     mdt.open = 0;
-    overlay_closed_time = game_time();
+    overlay_closed_us = now_us();
   }
 }
 
