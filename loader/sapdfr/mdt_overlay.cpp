@@ -24,6 +24,13 @@ extern "C" int SCREEN_H;
 static bool initialised = false;
 static float slide = 0.0f;  // 0 = hidden, 1 = fully open
 
+// The game thread rebuilds `mdt` every frame, so we draw from a private copy
+// taken under the lock, and hand clicks back under the lock afterwards.
+static MdtModel view;
+static int clicked_tab = -1;
+static int clicked_action = 0;
+static bool close_clicked = false;
+
 /* ---------- colours ---------- */
 
 static const ImVec4 COL_BG       = ImVec4(0.06f, 0.08f, 0.13f, 0.96f);
@@ -125,13 +132,13 @@ static void draw_tab_handle(float scale) {
   // The small "MDT" pull-up tab at the bottom middle of the screen.
   ImGui::SetNextWindowPos(ImVec2(420.0f * scale, 510.0f * scale), ImGuiCond_Always);
   ImGui::SetNextWindowSize(ImVec2(120.0f * scale, 34.0f * scale), ImGuiCond_Always);
-  ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.08f, 0.20f, 0.45f, mdt.alert ? 0.95f : 0.75f));
+  ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.08f, 0.20f, 0.45f, view.alert ? 0.95f : 0.75f));
   ImGui::Begin("##mdt_handle", NULL,
                ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
                ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
                ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
   ImGui::SetCursorPosX(30.0f * scale);
-  ImGui::TextColored(mdt.alert ? COL_ALERT : ImVec4(1, 1, 1, 1), "^ MDT");
+  ImGui::TextColored(view.alert ? COL_ALERT : ImVec4(1, 1, 1, 1), "^ MDT");
   ImGui::End();
   ImGui::PopStyleColor();
 }
@@ -155,7 +162,7 @@ static void draw_terminal(float scale) {
   ImGui::SetCursorPos(ImVec2(12.0f * scale, 10.0f * scale));
   ImGui::TextColored(ImVec4(1, 1, 1, 1), "SAPDFR  MOBILE DATA TERMINAL");
   ImGui::SameLine(panel_w * 0.40f);
-  ImGui::TextColored(ImVec4(0.8f, 0.9f, 1.0f, 1.0f), "%s", mdt.header);
+  ImGui::TextColored(ImVec4(0.8f, 0.9f, 1.0f, 1.0f), "%s", view.header);
   ImGui::EndChild();
   ImGui::PopStyleColor();
 
@@ -165,24 +172,24 @@ static void draw_terminal(float scale) {
   const float body_h = panel_h - 70.0f * scale;
   ImGui::BeginChild("##tabs", ImVec2(left_w, body_h), false, ImGuiWindowFlags_NoScrollbar);
   for (int i = 0; i < TAB_COUNT; i++) {
-    ImVec4 c = (mdt.tab == i) ? COL_TAB_ON : COL_TAB;
-    if (i == TAB_CALLOUT && mdt.alert && mdt.tab != i)
+    ImVec4 c = (view.tab == i) ? COL_TAB_ON : COL_TAB;
+    if (i == TAB_CALLOUT && view.alert && view.tab != i)
       c = COL_ALERT;
     ImGui::PushStyleColor(ImGuiCol_Button, c);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, c);
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, COL_TAB_ON);
     if (ImGui::Button(tab_names[i], ImVec2(left_w - 8.0f * scale, 52.0f * scale)))
-      mdt.tab = i;
+      clicked_tab = i;
     ImGui::PopStyleColor(3);
   }
   if (styled_button("Close", BTN_NORMAL, ImVec2(left_w - 8.0f * scale, 44.0f * scale)))
-    mdt_close();
+    close_clicked = true;
   ImGui::EndChild();
 
   // Right: the selected tab's text and buttons
   ImGui::SameLine();
   ImGui::BeginChild("##content", ImVec2(0, body_h), true);
-  MdtTab *t = &mdt.tabs[mdt.tab];
+  MdtTab *t = &view.tabs[view.tab];
   coloured_text(t->text);
   if (t->num_buttons > 0) {
     ImGui::Spacing();
@@ -193,7 +200,7 @@ static void draw_terminal(float scale) {
       MdtButton *b = &t->buttons[i];
       ImGui::PushID(i);
       if (styled_button(b->label, b->style, ImVec2(bw, 50.0f * scale)))
-        mdt.pending_action = b->id;
+        clicked_action = b->id;
       ImGui::PopID();
       if (i % 2 == 0 && i + 1 < t->num_buttons)
         ImGui::SameLine();
@@ -205,13 +212,17 @@ static void draw_terminal(float scale) {
 }
 
 extern "C" void mdt_overlay_render(void) {
+  mdt_lock();
+  memcpy(&view, &mdt, sizeof(view));
+  mdt_unlock();
+
   // Slide animation
-  float target = mdt.open ? 1.0f : 0.0f;
+  float target = view.open ? 1.0f : 0.0f;
   if (slide < target) slide = (slide + 0.12f > 1.0f) ? 1.0f : slide + 0.12f;
   if (slide > target) slide = (slide - 0.16f < 0.0f) ? 0.0f : slide - 0.16f;
 
   bool show_terminal = slide > 0.0f;
-  bool show_handle = mdt.show_tab_handle && !mdt.open && slide == 0.0f;
+  bool show_handle = view.show_tab_handle && !view.open && slide == 0.0f;
   if (!show_terminal && !show_handle)
     return;
 
@@ -256,6 +267,9 @@ extern "C" void mdt_overlay_render(void) {
   float scale = (float)SCREEN_W / 960.0f;
   ImGui::GetIO().FontGlobalScale = 1.5f * scale;
 
+  clicked_tab = -1;
+  clicked_action = 0;
+  close_clicked = false;
   ImGui_ImplVitaGL_NewFrame();
   if (show_terminal)
     draw_terminal(scale);
@@ -263,6 +277,20 @@ extern "C" void mdt_overlay_render(void) {
     draw_tab_handle(scale);
   ImGui::Render();
   ImGui_ImplVitaGL_RenderDrawData(ImGui::GetDrawData());
+
+  // Hand taps back to the game thread.
+  if (view.open && (clicked_tab >= 0 || clicked_action || close_clicked)) {
+    mdt_lock();
+    if (mdt.open) {
+      if (clicked_tab >= 0)
+        mdt.tab = clicked_tab;
+      if (clicked_action)
+        mdt.pending_action = clicked_action;
+      if (close_clicked)
+        mdt_close();
+    }
+    mdt_unlock();
+  }
 
   // Put the game's drawing state back.
   glDisable(GL_TEXTURE_2D);

@@ -58,6 +58,11 @@ typedef struct {
 
 extern MdtModel mdt;
 
+/* The game draws on its own "RenderQueue" thread, while SAPDFR's logic runs
+ * on the game thread. Both touch `mdt`, so every access goes through this lock. */
+void mdt_lock(void);
+void mdt_unlock(void);
+
 void mdt_open(void);
 void mdt_close(void);
 int mdt_take_action(void);

@@ -442,8 +442,11 @@ static void run_action(int action, Vec3 pp) {
     case ACT_BACKUP_DISMISS:   backup_dismiss_all(); break;
     default:                   close_after = 0; break;
   }
-  if (close_after)
+  if (close_after) {
+    mdt_lock();
     mdt_close();
+    mdt_unlock();
+  }
 }
 
 /* ---------- entry points ---------- */
@@ -464,13 +467,17 @@ static void forget_everything(void) {
   memset(suspects, 0, sizeof(suspects));
   game_forget_tracked();
   backup_forget();
+  mdt_lock();
   mdt_close();
+  mdt_unlock();
 }
 
 void sapdfr_update(void) {
   if (!game_is_running()) {
+    mdt_lock();
     if (mdt.open)
       mdt_close();
+    mdt_unlock();
     return;
   }
 
@@ -512,8 +519,11 @@ void sapdfr_update(void) {
   if (uniform_on && (!on_duty || !uniform_enabled))
     take_off_uniform();        // was in a car when going off duty, or turned off
 
-  // Open / close the MDT
-  mdt.show_tab_handle = on_duty || can_go_on_duty();
+  // Open / close the MDT. The overlay reads `mdt` from the render thread,
+  // so hold the lock while we change it.
+  int show_handle = on_duty || can_go_on_duty();
+  mdt_lock();
+  mdt.show_tab_handle = show_handle;
   if (ui_menu_combo_pressed() || ui_tab_tapped()) {
     if (mdt.open)
       mdt_close();
@@ -522,13 +532,16 @@ void sapdfr_update(void) {
   } else if (mdt.open && ui_pressed(SCE_CTRL_CIRCLE)) {
     mdt_close();
   }
+  int action = mdt.open ? mdt_take_action() : 0;
+  mdt_unlock();
+
+  if (action)
+    run_action(action, pp);  // may call game commands, so run it unlocked
 
   if (mdt.open) {
-    int action = mdt_take_action();
-    if (action)
-      run_action(action, pp);
-    if (mdt.open)
-      build_mdt(player, pp);
+    mdt_lock();
+    build_mdt(player, pp);
+    mdt_unlock();
   }
 
   if (on_duty) {

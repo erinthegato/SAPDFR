@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <psp2/touch.h>
+#include <pthread.h>
 
 #include "../main.h"
 #include "game.h"
@@ -27,6 +28,15 @@
 #define TAB_H 34
 
 MdtModel mdt;
+static pthread_mutex_t mdt_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+void mdt_lock(void) {
+  pthread_mutex_lock(&mdt_mutex);
+}
+
+void mdt_unlock(void) {
+  pthread_mutex_unlock(&mdt_mutex);
+}
 
 static void (*CHud__SetHelpMessage)(const char *key, uint16_t *text, int quick, int permanent, int add_to_brief, unsigned int unk);
 static void (*CMessages__AddMessageJumpQ)(const char *key, uint16_t *text, unsigned int time, uint16_t flag, int previous_brief);
