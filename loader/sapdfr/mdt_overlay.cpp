@@ -7,6 +7,12 @@
  *   - Buttons can be tapped, or picked with the D-pad and Cross.
  *   - While it is open, jni_patch.c hides all input from the game.
  *
+ * imgui only builds the list of triangles. We draw those triangles ourselves
+ * with a small shader program (render_draw_data below), the same kind of
+ * drawing the game uses for everything it shows. imgui-vita's own renderer
+ * uses vitaGL's "fixed function" mode, which the game never uses, and on the
+ * Vita nothing it drew became visible on top of the game.
+ *
  * This file only DRAWS. The contents (text and buttons) are filled in by
  * sapdfr.c every frame, and tapped buttons are handed back to sapdfr.c
  * through mdt.pending_action.
@@ -15,6 +21,7 @@
 #include <vitaGL.h>
 #include <imgui_vita.h>
 #include <string.h>
+#include <stdlib.h>
 
 #include "ui.h"
 #include "log.h"
@@ -213,6 +220,198 @@ static void draw_terminal(float scale) {
   ImGui::End();
 }
 
+/* ---------- drawing imgui's triangles with our own shader ---------- */
+
+// Cg shaders, written the same way as the game's own (see opengl_patch.c).
+// Positions come in screen pixels; uScale turns them into -1..1 screen space.
+static const char *MDT_VERTEX_SHADER =
+  "void main(\n"
+  "  float2 aPos,\n"
+  "  float2 aUV,\n"
+  "  float4 aCol,\n"
+  "  uniform float2 uScale,\n"
+  "  half2 out vUV : TEXCOORD0,\n"
+  "  half4 out vCol : COLOR0,\n"
+  "  float4 out gl_Position : POSITION\n"
+  ") {\n"
+  "  gl_Position = float4(aPos.x * uScale.x - 1.0, 1.0 - aPos.y * uScale.y, 0.5, 1.0);\n"
+  "  vUV = aUV;\n"
+  "  vCol = aCol;\n"
+  "}\n";
+
+static const char *MDT_FRAGMENT_SHADER =
+  "half4 main(\n"
+  "  half2 vUV : TEXCOORD0,\n"
+  "  half4 vCol : COLOR0,\n"
+  "  uniform sampler2D uTex\n"
+  ") {\n"
+  "  return tex2D(uTex, vUV) * vCol;\n"
+  "}\n";
+
+static int shader_state = 0;  // 0 = not tried yet, 1 = ready, -1 = failed (use imgui-vita's renderer)
+static GLuint shader_program = 0;
+static GLint loc_pos = -1, loc_uv = -1, loc_col = -1, loc_scale = -1;
+
+// The GPU reads vertex data straight from our memory after this function
+// returns (vitaGL is built with DRAW_SPEEDHACK), so each frame gets its own
+// copy and a copy is only reused three frames later.
+#define VTX_RING_SLOTS 3
+#define VTX_RING_MAX 24000
+static ImDrawVert *vtx_ring[VTX_RING_SLOTS];
+static int vtx_ring_slot = 0;
+
+static GLuint compile_shader(GLenum type, const char *source, const char *name) {
+  GLuint shader = glCreateShader(type);
+  glShaderSource(shader, 1, &source, NULL);
+  glCompileShader(shader);
+  GLint ok = 0;
+  glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+  if (!ok) {
+    char info[200] = { 0 };
+    GLsizei len = 0;
+    glGetShaderInfoLog(shader, sizeof(info) - 1, &len, info);
+    sapdfr_log("overlay: %s shader failed to compile: %s", name, info);
+    return 0;
+  }
+  return shader;
+}
+
+static void init_shader(void) {
+  shader_state = -1;
+  GLuint vs = compile_shader(GL_VERTEX_SHADER, MDT_VERTEX_SHADER, "vertex");
+  GLuint fs = compile_shader(GL_FRAGMENT_SHADER, MDT_FRAGMENT_SHADER, "fragment");
+  if (!vs || !fs)
+    return;
+  shader_program = glCreateProgram();
+  glAttachShader(shader_program, vs);
+  glAttachShader(shader_program, fs);
+  glLinkProgram(shader_program);
+  GLint linked = 0;
+  glGetProgramiv(shader_program, GL_LINK_STATUS, &linked);
+  loc_pos = glGetAttribLocation(shader_program, "aPos");
+  loc_uv = glGetAttribLocation(shader_program, "aUV");
+  loc_col = glGetAttribLocation(shader_program, "aCol");
+  loc_scale = glGetUniformLocation(shader_program, "uScale");
+  sapdfr_log("overlay: shader linked=%d attribs pos=%d uv=%d col=%d uniform=%d",
+             linked, loc_pos, loc_uv, loc_col, loc_scale);
+  if (!linked || loc_pos < 0 || loc_uv < 0 || loc_col < 0 || loc_scale < 0)
+    return;
+  for (int i = 0; i < VTX_RING_SLOTS; i++) {
+    vtx_ring[i] = (ImDrawVert *)malloc(sizeof(ImDrawVert) * VTX_RING_MAX);
+    if (!vtx_ring[i]) {
+      sapdfr_log("overlay: out of memory for vertex copies");
+      return;
+    }
+  }
+  shader_state = 1;
+}
+
+// Everything the game had set for one vertex input, so we can put it back.
+typedef struct {
+  GLint enabled, buffer, size, type, normalized, stride;
+  void *pointer;
+} SavedAttrib;
+
+static void save_attrib(GLint index, SavedAttrib *a) {
+  glGetVertexAttribiv(index, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &a->enabled);
+  glGetVertexAttribiv(index, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &a->buffer);
+  glGetVertexAttribiv(index, GL_VERTEX_ATTRIB_ARRAY_SIZE, &a->size);
+  glGetVertexAttribiv(index, GL_VERTEX_ATTRIB_ARRAY_TYPE, &a->type);
+  glGetVertexAttribiv(index, GL_VERTEX_ATTRIB_ARRAY_NORMALIZED, &a->normalized);
+  glGetVertexAttribiv(index, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &a->stride);
+  a->pointer = NULL;
+  glGetVertexAttribPointerv(index, GL_VERTEX_ATTRIB_ARRAY_POINTER, &a->pointer);
+}
+
+static void restore_attrib(GLint index, const SavedAttrib *a) {
+  glBindBuffer(GL_ARRAY_BUFFER, a->buffer);
+  if (a->size >= 1 && a->size <= 4)
+    glVertexAttribPointer(index, a->size, a->type, a->normalized ? GL_TRUE : GL_FALSE, a->stride, a->pointer);
+  if (a->enabled)
+    glEnableVertexAttribArray(index);
+  else
+    glDisableVertexAttribArray(index);
+}
+
+static void render_draw_data(ImDrawData *draw_data) {
+  if (shader_state == 0)
+    init_shader();
+  if (shader_state != 1) {
+    // Shader could not be built: fall back to imgui-vita's own renderer.
+    ImGui_ImplVitaGL_RenderDrawData(draw_data);
+    return;
+  }
+
+  ImGuiIO &io = ImGui::GetIO();
+  const float fb_w = io.DisplaySize.x, fb_h = io.DisplaySize.y;
+  if (fb_w <= 0.0f || fb_h <= 0.0f || !draw_data)
+    return;
+
+  SavedAttrib saved[3];
+  const GLint locs[3] = { loc_pos, loc_uv, loc_col };
+  for (int i = 0; i < 3; i++)
+    save_attrib(locs[i], &saved[i]);
+
+  glUseProgram(shader_program);
+  glUniform2f(loc_scale, 2.0f / fb_w, 2.0f / fb_h);
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  glDisable(GL_CULL_FACE);
+  glDisable(GL_DEPTH_TEST);
+  glEnable(GL_SCISSOR_TEST);
+  glActiveTexture(GL_TEXTURE0);
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+  for (int i = 0; i < 3; i++)
+    glEnableVertexAttribArray(locs[i]);
+
+  ImDrawVert *ring = vtx_ring[vtx_ring_slot];
+  vtx_ring_slot = (vtx_ring_slot + 1) % VTX_RING_SLOTS;
+  int ring_used = 0;
+  int draws = 0;
+
+  for (int n = 0; n < draw_data->CmdListsCount; n++) {
+    const ImDrawList *cmd_list = draw_data->CmdLists[n];
+    int vtx_count = cmd_list->VtxBuffer.Size;
+    if (ring_used + vtx_count > VTX_RING_MAX) {
+      sapdfr_log("overlay: too many vertices (%d), skipping the rest", ring_used + vtx_count);
+      break;
+    }
+    ImDrawVert *vtx = ring + ring_used;
+    memcpy(vtx, cmd_list->VtxBuffer.Data, sizeof(ImDrawVert) * vtx_count);
+    ring_used += vtx_count;
+
+    glVertexAttribPointer(loc_pos, 2, GL_FLOAT, GL_FALSE, sizeof(ImDrawVert), (const char *)vtx + IM_OFFSETOF(ImDrawVert, pos));
+    glVertexAttribPointer(loc_uv, 2, GL_FLOAT, GL_FALSE, sizeof(ImDrawVert), (const char *)vtx + IM_OFFSETOF(ImDrawVert, uv));
+    glVertexAttribPointer(loc_col, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(ImDrawVert), (const char *)vtx + IM_OFFSETOF(ImDrawVert, col));
+
+    const ImDrawIdx *idx = cmd_list->IdxBuffer.Data;
+    for (int c = 0; c < cmd_list->CmdBuffer.Size; c++) {
+      const ImDrawCmd *pcmd = &cmd_list->CmdBuffer[c];
+      if (pcmd->UserCallback) {
+        pcmd->UserCallback(cmd_list, pcmd);
+      } else if (pcmd->ElemCount > 0) {
+        glBindTexture(GL_TEXTURE_2D, (GLuint)(intptr_t)pcmd->TextureId);
+        glScissor((int)pcmd->ClipRect.x, (int)(fb_h - pcmd->ClipRect.w),
+                  (int)(pcmd->ClipRect.z - pcmd->ClipRect.x), (int)(pcmd->ClipRect.w - pcmd->ClipRect.y));
+        glDrawElements(GL_TRIANGLES, (GLsizei)pcmd->ElemCount,
+                       sizeof(ImDrawIdx) == 2 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, idx);
+        draws++;
+      }
+      idx += pcmd->ElemCount;
+    }
+  }
+
+  static int logged = 0;
+  if (logged < 3) {
+    logged++;
+    sapdfr_log("overlay: shader renderer drew %d batches, %d vertices", draws, ring_used);
+  }
+
+  for (int i = 0; i < 3; i++)
+    restore_attrib(locs[i], &saved[i]);
+}
+
 extern "C" void mdt_overlay_render(void) {
   static int render_calls = 0;
   if (render_calls++ == 0)
@@ -313,7 +512,7 @@ extern "C" void mdt_overlay_render(void) {
                draw_data ? draw_data->CmdListsCount : -1, draw_data ? draw_data->TotalVtxCount : -1,
                draw_data ? draw_data->TotalIdxCount : -1, slide, glGetError());
   }
-  ImGui_ImplVitaGL_RenderDrawData(draw_data);
+  render_draw_data(draw_data);
   if (show_terminal && logged_draws <= 3) {
     GLenum err = glGetError();
     if (err)
