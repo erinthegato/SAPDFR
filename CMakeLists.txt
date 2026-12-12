@@ -41,6 +41,7 @@ add_executable(GTASA.elf
   loader/sapdfr/traffic.c
   loader/sapdfr/sapdfr.c
   loader/sapdfr/mdt_overlay.cpp
+  loader/sapdfr/mdt_draw.c
 )
 
 target_link_libraries(GTASA.elf
