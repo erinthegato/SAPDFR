@@ -124,17 +124,43 @@ static void make_callsign(void) {
   snprintf(callsign, sizeof(callsign), "%d-%s-%d", rnd(1, 9), words[rnd(0, 7)], rnd(10, 40));
 }
 
+/* Swapping the player's model while he is still getting in or out of a car
+ * crashes the game (the car and the getting-out animation still point at the
+ * old model). "Sitting in a car" turns false as soon as he starts climbing
+ * out, so we wait until he is fully on foot, outside any car, for a moment. */
+#define ON_FOOT_SETTLE_MS 1500
+static unsigned int on_foot_since = 0;
+
+static int player_settled_on_foot(int player) {
+  int on_foot = ped_alive(player) && !cmd(OP_IS_CHAR_IN_ANY_CAR, "i", player) &&
+                cmd(OP_IS_CHAR_ON_FOOT, "i", player);
+  if (!on_foot) {
+    on_foot_since = 0;
+    return 0;
+  }
+  if (on_foot_since == 0)
+    on_foot_since = game_time() ? game_time() : 1;
+  return game_time() - on_foot_since >= ON_FOOT_SETTLE_MS;
+}
+
 static void put_on_uniform(void) {
   int player = player_ped();
-  if (uniform_on || !uniform_enabled || ped_in_any_car(player))
+  if (uniform_on || !uniform_enabled || !player_settled_on_foot(player))
     return;
+  // The model may have been unloaded since the shift started (backup units
+  // release the same cop model). Ask for it again and wait until it's in.
+  int models[1] = { duty_model };
+  if (!models_ready(models, 1))
+    return;
+  sapdfr_log("uniform: on (model %d)", duty_model);
   cmd(OP_SET_PLAYER_MODEL, "ii", 0, duty_model);
   uniform_on = 1;
 }
 
 static void take_off_uniform(void) {
-  if (!uniform_on || ped_in_any_car(player_ped()))
+  if (!uniform_on || !player_settled_on_foot(player_ped()))
     return;
+  sapdfr_log("uniform: off");
   cmd(OP_SET_PLAYER_MODEL, "ii", 0, 0);   // back to CJ
   cmd(OP_BUILD_PLAYER_MODEL, "i", 0);     // put his clothes back on
   uniform_on = 0;
@@ -158,7 +184,7 @@ static void duty_finish_loading(void) {
 
   int player = player_ped();
   put_on_uniform();
-  if (uniform_enabled && !uniform_on)
+  if (uniform_enabled && !uniform_on && ped_in_any_car(player))
     ui_help("Your uniform goes on when you step out of the car.");
   cmd(OP_GIVE_WEAPON_TO_CHAR, "iii", player, WEAPON_NIGHTSTICK, 1);
   cmd(OP_GIVE_WEAPON_TO_CHAR, "iii", player, WEAPON_SHOTGUN, 50);
@@ -488,6 +514,7 @@ static void forget_everything(void) {
   on_duty = 0;
   duty_loading = 0;
   uniform_on = 0;
+  on_foot_since = 0;
   barriers_removed = 0;
   unlock_check_time = 0;
   ready_message_shown = 0;
