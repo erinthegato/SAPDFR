@@ -232,11 +232,34 @@ static void box_outline(const Box *b, float w, GameRGBA c) {
 
 static uint16_t game_text[MDT_TEXT + 1];
 
+// The game's font only has some characters. Anything else (for example '|',
+// '^' or '~', which the game treats as a colour code) can crash
+// CFont::PrintString, so swap those for something safe.
+static uint16_t safe_char(char ch) {
+  if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'))
+    return (uint8_t)ch;
+  switch (ch) {
+  case ' ': case '.': case ',': case '-': case ':': case '!': case '?':
+  case '\'': case '(': case ')':
+    return (uint8_t)ch;
+  case '|':
+    return '-';
+  default:
+    return ' ';
+  }
+}
+
 static void text(float x, float y, float wrap_x, float size, GameRGBA c, const char *s) {
-  int i = 0;
-  for (; s[i] && i < MDT_TEXT; i++)
-    game_text[i] = (uint8_t)s[i];
+  int i = 0, visible = 0;
+  for (; s[i] && i < MDT_TEXT; i++) {
+    game_text[i] = safe_char(s[i]);
+    if (game_text[i] != ' ')
+      visible = 1;
+  }
   game_text[i] = 0;
+  // Printing an empty or all-space string is pointless and may upset the game.
+  if (!visible)
+    return;
   if (CFont__SetFontStyle) CFont__SetFontStyle(FONT_SUBTITLES);
   if (CFont__SetOrientation) CFont__SetOrientation(ALIGN_LEFT);
   if (CFont__SetJustify) CFont__SetJustify(0);
@@ -287,7 +310,7 @@ void mdt_draw_frame(void) {
   if (show_handle) {
     Box h = { TAB_X, TAB_Y, TAB_X + TAB_W, TAB_Y + TAB_H };
     box(&h, rgba(20, 51, 115, view.alert ? 245 : 200));
-    text(TAB_X + 30, TAB_Y + 7, TAB_X + TAB_W, 0.7f, view.alert ? rgba(217, 140, 13, 255) : rgba(255, 255, 255, 255), "^ MDT");
+    text(TAB_X + 30, TAB_Y + 7, TAB_X + TAB_W, 0.7f, view.alert ? rgba(217, 140, 13, 255) : rgba(255, 255, 255, 255), "MDT");
   } else {
     static int logged = 0;
     if (!logged) {
