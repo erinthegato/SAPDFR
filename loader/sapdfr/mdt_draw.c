@@ -35,7 +35,9 @@ static void (*CSprite2d__DrawRect)(const GameRect *rect, const GameRGBA *col);
 static void (*CFont__PrintString)(float x, float y, uint16_t *text);
 static void (*CFont__SetScale2)(float x, float y);
 static void (*CFont__SetScale1)(float y);
-static void (*CFont__SetColor)(uint32_t rgba);
+// CRGBA has a copy constructor, so the game takes it by reference: pass a
+// pointer, not the packed colour value (passing the value crashed the game).
+static void (*CFont__SetColor)(const GameRGBA *col);
 static void (*CFont__SetFontStyle)(uint8_t style);
 static void (*CFont__SetOrientation)(uint8_t align);
 static void (*CFont__SetJustify)(uint8_t on);
@@ -275,7 +277,7 @@ static void text(float x, float y, float wrap_x, float size, GameRGBA c, const c
     CFont__SetScale2(scale_x, scale_y);
   else
     CFont__SetScale1(scale_y);
-  CFont__SetColor((uint32_t)c.r | ((uint32_t)c.g << 8) | ((uint32_t)c.b << 16) | ((uint32_t)c.a << 24));
+  CFont__SetColor(&c);
   CFont__PrintString(x * sx_, y * sy_, game_text);
 }
 
