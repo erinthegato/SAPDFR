@@ -86,8 +86,11 @@ jobs:
           # Newer vitaGL adds a boot splash screen that hangs the Configuration app.
           git init -q vitaGL && git -C vitaGL fetch -q --depth 1 https://github.com/Rinnegatamante/vitaGL.git $VITAGL_COMMIT
           git -C vitaGL checkout -q FETCH_HEAD
+          # TEST BRANCH: TEXTURES_SPEEDHACK left out. With it, vitaGL skips its
+          # protection for textures the GPU is still using, which may be what
+          # overwrites graphics memory when leaving CJ's house.
           make -C vitaGL NO_SPLASHSCREEN=1 SOFTFP_ABI=1 HAVE_SHADER_CACHE=1 SHARED_RENDERTARGETS=1 DRAW_SPEEDHACK=1 \
-            TEXTURES_SPEEDHACK=1 SAMPLERS_SPEEDHACK=1 NO_DEBUG=1 -j$(nproc) install
+            SAMPLERS_SPEEDHACK=1 NO_DEBUG=1 -j$(nproc) install
           echo "::endgroup::"
 
           # imgui-vita must be built after vitaGL so it uses the new vitaGL header
@@ -128,3 +131,19 @@ jobs:
             Latest automatic build of GTA: SA Vita with the SAPDFR police mod.
             Install GTASA.vpk with VitaShell over your existing GTA: SA install (your game data stays the same).
             GTASA.elf is only for reading crash dumps (it has the debug symbols); you do not need it on the Vita.
+
+      # TEST BRANCH ONLY: publish this build as its own release; nightly is left alone.
+      - name: Publish texture-fix test release
+        if: github.ref == 'refs/heads/test-no-tex-speedhack'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: test-no-tex-speedhack
+          target_commitish: ${{ github.sha }}
+          name: TEST - graphics texture protection back on
+          prerelease: true
+          files: |
+            build/GTASA.vpk
+            build/GTASA.elf
+          body: |
+            Test build only: SAPDFR on, vitaGL built without TEXTURES_SPEEDHACK.
+            Checks whether the crash when leaving CJ's house goes away.
