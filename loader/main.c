@@ -42,6 +42,10 @@
 #include "sapdfr/log.h"
 #include "sapdfr/ui.h"
 
+// TEST BUILD ONLY: leave the SAPDFR police mod switched off, to check whether
+// the plain game port crashes on its own. Do not merge this branch.
+#define SAPDFR_OFF 1
+
 #include "libc_bridge.h"
 
 int sceLibcHeapSize = MEMORY_SCELIBC_MB * 1024 * 1024;
@@ -918,6 +922,9 @@ void patch_game(void) {
   hook_addr(so_symbol(&gtasa_mod, "_Z13ProcessEventsb"), (uintptr_t)ProcessEvents);
 
   // SAPDFR police mod
+#ifdef SAPDFR_OFF
+  sapdfr_log("SAPDFR init: TEST BUILD, police mod switched off");
+#else
   sapdfr_init();
   uintptr_t game_process_slot = find_plt_slot(&gtasa_mod, "_ZN5CGame7ProcessEv");
   if (game_process_slot) {
@@ -938,6 +945,7 @@ void patch_game(void) {
       break;
     }
   }
+#endif
 
   // no adjustable
   hook_addr(so_symbol(&gtasa_mod, "_ZN14CAdjustableHUD10SaveToDiskEv"), (uintptr_t)ret0);
