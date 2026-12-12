@@ -40,6 +40,7 @@
 #include "scripts_patch.h"
 #include "sapdfr/sapdfr.h"
 #include "sapdfr/log.h"
+#include "sapdfr/ui.h"
 
 #include "libc_bridge.h"
 
@@ -540,6 +541,15 @@ int ProcessEvents(void) {
  * and running script commands there raced with the game's own scripts. */
 static void (* CGame__Process)(void);
 
+/* The game's 2D drawing step (HUD, radar, text). SAPDFR draws the MDT right
+ * after it, with the game's own functions, so it shows on top of the HUD. */
+static void (* Game2dStep)(void);
+
+static void Game2dStep_Hook(void) {
+  Game2dStep();
+  mdt_draw_frame();
+}
+
 static void CGame__Process_Hook(void) {
   static int calls = 0;
   if (calls < 3)
@@ -916,6 +926,18 @@ void patch_game(void) {
   }
   sapdfr_log("SAPDFR init: text_base=%08X CGame::Process slot=%08X original=%08X",
              (unsigned)gtasa_mod.text_base, (unsigned)game_process_slot, (unsigned)(uintptr_t)CGame__Process);
+
+  // Hook the first of these that the game calls through a slot we can swap.
+  static const char *draw_2d_candidates[] = { "_Z13Render2dStuffv", "_ZN4CHud4DrawEv", "_ZN4CHud14DrawAfterFadeEv" };
+  for (int i = 0; i < (int)(sizeof(draw_2d_candidates) / sizeof(draw_2d_candidates[0])); i++) {
+    uintptr_t slot = find_plt_slot(&gtasa_mod, draw_2d_candidates[i]);
+    sapdfr_log("SAPDFR init: 2D step %s slot=%08X", draw_2d_candidates[i], (unsigned)slot);
+    if (slot) {
+      Game2dStep = (void *)*(uintptr_t *)slot;
+      *(uintptr_t *)slot = (uintptr_t)Game2dStep_Hook;
+      break;
+    }
+  }
 
   // no adjustable
   hook_addr(so_symbol(&gtasa_mod, "_ZN14CAdjustableHUD10SaveToDiskEv"), (uintptr_t)ret0);

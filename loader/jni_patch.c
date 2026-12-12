@@ -234,7 +234,8 @@ float GetGamepadAxis(int port, int axis) {
 
 int swapBuffers(void) {
   // SAPDFR: draw the MDT overlay on top of the finished game frame
-  mdt_overlay_render();
+  // The SAPDFR MDT is now drawn by the game itself (sapdfr/mdt_draw.c),
+  // so nothing is drawn here on top of the finished frame any more.
   vglSwapBuffers(input_cheat ? GL_TRUE : GL_FALSE);
   return 1;
 }

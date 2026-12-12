@@ -74,7 +74,12 @@ void mdt_button(int tab, int id, int style, const char *fmt, ...);
 int sapdfr_blocks_game_input(void);       // 1 = the game must not see any input
 unsigned int sapdfr_blocked_buttons(void); // buttons to hide from the game
 int sapdfr_touch_on_tab(int x, int y);     // touch (screen pixels) is on the MDT tab
-void mdt_overlay_render(void);             // draw the overlay (mdt_overlay.cpp)
+void mdt_overlay_render(void);             // old imgui overlay (mdt_overlay.cpp), no longer called
+
+/* The MDT drawn with the game's own HUD functions (mdt_draw.c) */
+void mdt_draw_init(void);                 // find the game's drawing functions
+void mdt_draw_frame(void);                // called from the game's 2D drawing step
+void mdt_ui_input(void);                  // taps and D-pad, game thread, mdt lock held
 
 #ifdef __cplusplus
 }

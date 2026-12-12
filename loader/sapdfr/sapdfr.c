@@ -478,6 +478,7 @@ static void keep_islands_unlocked(void) {
 void sapdfr_init(void) {
   game_init();
   ui_init();
+  mdt_draw_init();
   game_init_log();
 }
 
@@ -573,6 +574,8 @@ void sapdfr_update(void) {
       mdt_open();
   } else if (mdt.open && ui_pressed(SCE_CTRL_CIRCLE)) {
     mdt_close();
+  } else {
+    mdt_ui_input();  // taps on tabs/buttons, D-pad and Cross
   }
   int action = mdt.open ? mdt_take_action() : 0;
   mdt_unlock();
